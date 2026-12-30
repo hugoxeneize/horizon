@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 300
     env:
-      SOURCE_SHA: 7896fe4083e2df8c519bbc70c0f737c50c036d41
+      SOURCE_SHA: a7ffe4a59479b1e575f56c3414d558f472ea59af
       RUSTFLAGS: ""
       CARGO_BUILD_JOBS: "2"
       CARGO_INCREMENTAL: "0"
@@ -34,14 +34,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
           toolchain: 1.99.1
-          components: llvm-tools
-      - name: Verify profiler chart regressions
+          components: llvm-tools, rustfmt
+      - name: Check formatting of the pot fix
+        run: rustfmt --edition 2024 --config skip_children=true --check crates/horizon-client-render/src/block_entity_anim.rs crates/horizon-client/src/game/blocks/block_entity_anims.rs crates/horizon-client/src/game/network/remote/client_tick_profiler_tests.rs
+      - name: Verify profiler chart and pot retention regressions
         run: |
           set -euo pipefail
           test_root=$(mktemp -d "$RUNNER_TEMP/chart-tests.XXXXXXXX")
           test_target="$test_root/target"
           cargo test --locked --color never -p horizon-client-perf --lib --target-dir "$test_target" profiler_chart::tests:: -- --format pretty --test-threads=1 --color never | tee "$RUNNER_TEMP/chart-results.txt"
           grep -Fx 'test profiler_chart::tests::client_tick_laps_preserve_visible_sections_and_inclusive_time ... ok' "$RUNNER_TEMP/chart-results.txt"
+          pot_test=game::block_entity_anims::bell_ownership_tests::server_bells_survive_visibility_changes_but_remote_bells_do_not
+          HORIZON_SKIP_DAILY_TESTS=1 cargo test --locked --color never -j 1 -p horizon-client --lib --target-dir "$test_target" "$pot_test" -- --exact --format pretty --test-threads=1 --color never | tee "$RUNNER_TEMP/pot-results.txt"
+          grep -Fx "test $pot_test ... ok" "$RUNNER_TEMP/pot-results.txt"
           cargo clean --target-dir "$test_target"
           df -h .
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
