@@ -1,0 +1,76 @@
+name: Profiler gameplay build
+'on':
+  push:
+    branches: [evidence/linux-d44cd214]
+permissions:
+  contents: read
+jobs:
+  client:
+    if: github.event.repository.fork && !github.event.repository.private
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    env:
+      SOURCE_SHA: d44cd214b362b9e8e1a589118efcd110fca82cc8
+      RUSTFLAGS: ""
+      CARGO_BUILD_JOBS: "2"
+      CARGO_INCREMENTAL: "0"
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Check source and runner capacity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git ls-remote https://github.com/horizon-rust/horizon.git refs/pull/31537/head | cut -f1)" = "$SOURCE_SHA"
+          test "$(cat tools/ci/rust-version)" = 1.99.1
+          free -h
+          df -h .
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev cmake libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: 1.99.1
+          components: llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: release-linux
+          save-if: 'false'
+      - name: Build the developer client
+        run: |
+          set -euo pipefail
+          rustc -vV | grep -Fx 'host: x86_64-unknown-linux-gnu'
+          free -h
+          df -h .
+          test "$(df -BG --output=avail . | tail -1 | tr -dc '0-9')" -ge 9
+          time cargo build --locked --release -p horizon-game --bin horizon-client
+      - name: Inspect and stage the client
+        run: |
+          set -euo pipefail
+          bin=target/release/horizon-client
+          test -f "$bin" && test ! -L "$bin" || exit 1
+          readelf -h "$bin" | grep -E 'Class: +ELF64'
+          readelf -h "$bin" | grep -F 'little endian'
+          readelf -h "$bin" | grep -F 'Advanced Micro Devices X86-64'
+          grep -aFq 'horizon-game-executable;' "$bin"
+          python3 tools/check_imports.py "$bin"
+          python3 tools/check_cpu_baseline.py "$bin"
+          mkdir "$RUNNER_TEMP/output"
+          install -m755 "$bin" "$RUNNER_TEMP/output/horizon-client"
+          cd "$RUNNER_TEMP/output"
+          printf 'commit=%s\nrust=1.99.1\nprofile=release\ntarget=x86_64-unknown-linux-gnu\n' "$SOURCE_SHA" > build.txt
+          sha256sum horizon-client >> build.txt
+          test "$(find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort)" = "$(printf 'build.txt\nhorizon-client')"
+          cat build.txt
+          file horizon-client
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: profiler-linux-x86_64-${{ env.SOURCE_SHA }}
+          path: |
+            ${{ runner.temp }}/output/horizon-client
+            ${{ runner.temp }}/output/build.txt
+          if-no-files-found: error
+          retention-days: 7
