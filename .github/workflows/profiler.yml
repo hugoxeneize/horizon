@@ -38,7 +38,8 @@ jobs:
       - name: Verify profiler chart regressions
         run: |
           set -euo pipefail
-          test_target=$(mktemp -d "$RUNNER_TEMP/chart-target.XXXXXXXX")
+          test_root=$(mktemp -d "$RUNNER_TEMP/chart-tests.XXXXXXXX")
+          test_target="$test_root/target"
           cargo test --locked --color never -p horizon-client-perf --lib --target-dir "$test_target" profiler_chart::tests:: -- --format pretty --test-threads=1 --color never | tee "$RUNNER_TEMP/chart-results.txt"
           grep -Fx 'test profiler_chart::tests::client_tick_laps_preserve_visible_sections_and_inclusive_time ... ok' "$RUNNER_TEMP/chart-results.txt"
           cargo clean --target-dir "$test_target"
