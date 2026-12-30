@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 300
     env:
-      SOURCE_SHA: d44cd214b362b9e8e1a589118efcd110fca82cc8
+      SOURCE_SHA: 7896fe4083e2df8c519bbc70c0f737c50c036d41
       RUSTFLAGS: ""
       CARGO_BUILD_JOBS: "2"
       CARGO_INCREMENTAL: "0"
@@ -35,6 +35,14 @@ jobs:
         with:
           toolchain: 1.99.1
           components: llvm-tools
+      - name: Verify profiler chart regressions
+        run: |
+          set -euo pipefail
+          test_target=$(mktemp -d "$RUNNER_TEMP/chart-target.XXXXXXXX")
+          cargo test --locked --color never -p horizon-client-perf --lib --target-dir "$test_target" profiler_chart::tests:: -- --format pretty --test-threads=1 --color never | tee "$RUNNER_TEMP/chart-results.txt"
+          grep -Fx 'test profiler_chart::tests::client_tick_laps_preserve_visible_sections_and_inclusive_time ... ok' "$RUNNER_TEMP/chart-results.txt"
+          cargo clean --target-dir "$test_target"
+          df -h .
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           shared-key: release-linux
@@ -46,6 +54,8 @@ jobs:
           free -h
           df -h .
           test "$(df -BG --output=avail . | tail -1 | tr -dc '0-9')" -ge 9
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git ls-remote https://github.com/horizon-rust/horizon.git refs/pull/31537/head | cut -f1)" = "$SOURCE_SHA"
           time cargo build --locked --release -p horizon-game --bin horizon-client
       - name: Inspect and stage the client
         run: |
