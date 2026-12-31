@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 300
     env:
-      SOURCE_SHA: a7ffe4a59479b1e575f56c3414d558f472ea59af
+      SOURCE_SHA: d3bf1f2aaac7898e5014eb1a6fbc6268e9435907
       RUSTFLAGS: ""
       CARGO_BUILD_JOBS: "2"
       CARGO_INCREMENTAL: "0"
@@ -35,8 +35,11 @@ jobs:
         with:
           toolchain: 1.99.1
           components: llvm-tools, rustfmt
-      - name: Check formatting of the pot fix
-        run: rustfmt --edition 2024 --config skip_children=true --check crates/horizon-client-render/src/block_entity_anim.rs crates/horizon-client/src/game/blocks/block_entity_anims.rs crates/horizon-client/src/game/network/remote/client_tick_profiler_tests.rs
+      - name: Check profiler formatting and parity harness regressions
+        run: |
+          set -euo pipefail
+          rustfmt --edition 2024 --config skip_children=true --check crates/horizon-client-perf/src/profiler_chart.rs crates/horizon-client/src/game/blocks/beacon.rs crates/horizon-client/src/game/blocks/block_entity_anims.rs crates/horizon-client/src/game/blocks/potent_sulfur.rs crates/horizon-client/src/game/mobs/fangs.rs crates/horizon-client/src/game/mobs/ominous_item_spawner/mod.rs crates/horizon-client/src/game/network/remote/client_tick_profiler_tests.rs crates/horizon-client/src/game/network/remote/mod.rs crates/horizon-client/src/game/network/remote/tick.rs crates/horizon-client/src/game/network/remote/tick_entities.rs crates/horizon-client/src/game/network/remote_projectiles.rs crates/horizon-client/src/game/network/remote_vehicles.rs crates/horizon-world/src/level/pistons.rs
+          python3 -B -m unittest discover -v -s tests -p test_client_tick_profiler.py
       - name: Verify profiler chart and pot retention regressions
         run: |
           set -euo pipefail
@@ -44,6 +47,8 @@ jobs:
           test_target="$test_root/target"
           cargo test --locked --color never -p horizon-client-perf --lib --target-dir "$test_target" profiler_chart::tests:: -- --format pretty --test-threads=1 --color never | tee "$RUNNER_TEMP/chart-results.txt"
           grep -Fx 'test profiler_chart::tests::client_tick_laps_preserve_visible_sections_and_inclusive_time ... ok' "$RUNNER_TEMP/chart-results.txt"
+          grep -Fx 'test profiler_chart::tests::deferred_work_adds_time_without_another_entity_visit ... ok' "$RUNNER_TEMP/chart-results.txt"
+          grep -Fx 'test profiler_chart::tests::batched_movement_and_late_rockets_keep_their_original_visits ... ok' "$RUNNER_TEMP/chart-results.txt"
           pot_test=game::block_entity_anims::bell_ownership_tests::server_bells_survive_visibility_changes_but_remote_bells_do_not
           HORIZON_SKIP_DAILY_TESTS=1 cargo test --locked --color never -j 1 -p horizon-client --lib --target-dir "$test_target" "$pot_test" -- --exact --format pretty --test-threads=1 --color never | tee "$RUNNER_TEMP/pot-results.txt"
           grep -Fx "test $pot_test ... ok" "$RUNNER_TEMP/pot-results.txt"
